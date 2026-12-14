@@ -29,6 +29,13 @@
             {
               "client_id": "621163617189-j28filf8a5obu7uahtm00fjj2p4phehr.apps.googleusercontent.com",
               "client_type": 3
+            },
+            {
+              "client_id": "621163617189-b17tq61lpirbi27bivi58f2rchnplo12.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.taskManager"
+              }
             }
           ]
         }

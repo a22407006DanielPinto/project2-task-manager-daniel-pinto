@@ -3,18 +3,22 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'firebase_options.dart';
+import 'providers/auth_provider.dart';
 import 'providers/task_provider.dart';
-import 'screens/task_list_screen.dart';
+import 'screens/auth/auth_gate.dart';
 
 void main() async {
   // Obrigatório antes de inicializar o Firebase
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
-  // O Provider fica acima da app para estar disponível em todos os ecrãs
+  // Os providers ficam acima da app para estarem disponíveis em todos os ecrãs
   runApp(
-    ChangeNotifierProvider(
-      create: (_) => TaskProvider(),
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => AuthProvider()),
+        ChangeNotifierProvider(create: (_) => TaskProvider()),
+      ],
       child: const TaskManagerApp(),
     ),
   );
@@ -34,7 +38,8 @@ class TaskManagerApp extends StatelessWidget {
         useMaterial3: true,
         appBarTheme: const AppBarTheme(centerTitle: true),
       ),
-      home: const TaskListScreen(),
+      // O AuthGate decide entre o login e a lista de tarefas
+      home: const AuthGate(),
     );
   }
 }

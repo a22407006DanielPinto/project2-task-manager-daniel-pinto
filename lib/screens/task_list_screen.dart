@@ -9,6 +9,7 @@ import '../widgets/message_view.dart';
 import '../widgets/task_card.dart';
 import '../widgets/weather_card.dart';
 import 'add_edit_task_screen.dart';
+import 'profile/profile_screen.dart';
 import 'task_detail_screen.dart';
 
 /// Ecrã principal: tempo atual, filtros e tarefas em tempo real.
@@ -28,6 +29,13 @@ class TaskListScreen extends StatelessWidget {
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => TaskDetailScreen(taskId: id)),
+    );
+  }
+
+  void _openProfile(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ProfileScreen()),
     );
   }
 
@@ -93,7 +101,16 @@ class TaskListScreen extends StatelessWidget {
           );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('As Minhas Tarefas')),
+      appBar: AppBar(
+        title: const Text('As Minhas Tarefas'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.account_circle),
+            tooltip: 'Perfil',
+            onPressed: () => _openProfile(context),
+          ),
+        ],
+      ),
       // SafeArea: evita que o conteúdo fique por baixo da "ilha" do iPhone
       body: SafeArea(
         child: Column(
