@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/dialogs.dart';
+import '../settings/settings_screen.dart';
 
 /// Perfil do utilizador: dados da conta, método de login e terminar sessão.
 class ProfileScreen extends StatefulWidget {
@@ -32,6 +33,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   String _formatOptionalDate(DateTime? date) {
     return date != null ? formatDate(date) : '—';
+  }
+
+  void _openSettings() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const SettingsScreen()),
+    );
   }
 
   Future<void> _resendVerification() async {
@@ -154,6 +162,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(height: 8),
+
+            // Definições
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.settings),
+                title: const Text('Definições'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _openSettings,
               ),
             ),
             const SizedBox(height: 24),

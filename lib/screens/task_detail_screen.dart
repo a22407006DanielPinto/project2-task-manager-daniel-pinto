@@ -49,6 +49,11 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     );
   }
 
+  Future<void> _toggleSubtask(Task task, int index) async {
+    final provider = context.read<TaskProvider>();
+    await runTaskAction(context, () => provider.toggleSubtask(task, index));
+  }
+
   Future<void> _delete(Task task) async {
     final id = task.id;
     if (id == null) return;
@@ -70,8 +75,6 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
     // Volta logo à lista, sem esperar pela resposta do servidor:
     // o Firestore remove a tarefa da cache local de imediato.
-    // (Se esperássemos, sem internet o utilizador podia voltar atrás
-    // sozinho e este pop fechava o ecrã errado.)
     navigator.pop();
 
     // O resultado (sucesso, erro ou "sem internet") aparece na lista
@@ -126,6 +129,55 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Detalhe')),
       body: SafeArea(child: body),
+    );
+  }
+
+  /// Cartão com as subtarefas e a barra de progresso.
+  Widget _buildSubtasks(Task task) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text('Subtarefas', style: textTheme.titleSmall),
+                const Spacer(),
+                Text(
+                  '${task.completedSubtasks} de ${task.subtasks.length}',
+                  style: textTheme.bodySmall,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: task.progress,
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(3),
+            ),
+            const SizedBox(height: 8),
+            for (var i = 0; i < task.subtasks.length; i++)
+              CheckboxListTile(
+                value: task.subtasks[i].isDone,
+                onChanged: (_) => _toggleSubtask(task, i),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(
+                  task.subtasks[i].title,
+                  style: TextStyle(
+                    decoration: task.subtasks[i].isDone
+                        ? TextDecoration.lineThrough
+                        : null,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -203,6 +255,12 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
               ),
             ),
             const SizedBox(height: 8),
+
+            // Subtarefas (só aparece se a tarefa tiver alguma)
+            if (task.subtasks.isNotEmpty) ...[
+              _buildSubtasks(task),
+              const SizedBox(height: 8),
+            ],
 
             // Datas e estado
             Card(

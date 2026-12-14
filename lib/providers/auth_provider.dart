@@ -4,7 +4,9 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:flutter/foundation.dart';
 
+import '../models/user_profile.dart';
 import '../services/auth_service.dart';
+import '../services/firestore_service.dart';
 
 /// Estado da autenticação, partilhado por toda a app.
 /// Os ecrãs usam este provider e nunca falam diretamente com o Firebase.
@@ -15,6 +17,9 @@ class AuthProvider extends ChangeNotifier {
   User? _user;
   bool _isLoading = false;
 
+  /// Último perfil gravado no Firestore (para não gravar o mesmo outra vez).
+  String? _lastSavedProfile;
+
   /// Guardada uma vez para o StreamBuilder do AuthGate não se voltar a ligar.
   late final Stream<User?> authStateChanges = _service.authStateChanges;
 
@@ -24,6 +29,7 @@ class AuthProvider extends ChangeNotifier {
     _subscription = _service.userChanges.listen((user) {
       _user = user;
       notifyListeners();
+      if (user != null) _saveProfile(user);
     });
   }
 
@@ -67,6 +73,22 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> signOut() => _service.signOut();
+
+  /// Guarda o perfil em users/{uid}. Só grava quando algum dado mudou.
+  Future<void> _saveProfile(User user) async {
+    final key =
+        '${user.uid}|${user.displayName}|${user.email}|${user.photoURL}';
+    if (key == _lastSavedProfile) return;
+    _lastSavedProfile = key;
+
+    try {
+      await FirestoreService(user.uid)
+          .saveUserProfile(UserProfile.fromFirebaseUser(user));
+    } catch (_) {
+      // Tenta outra vez na próxima mudança do utilizador
+      _lastSavedProfile = null;
+    }
+  }
 
   /// Ativa o isLoading durante a operação e desativa-o no fim (mesmo com erro).
   Future<T> _withLoading<T>(Future<T> Function() action) async {

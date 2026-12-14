@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/subtask.dart';
 import '../models/task.dart';
 import '../providers/task_provider.dart';
 import '../services/firestore_service.dart';
@@ -21,16 +22,19 @@ class AddEditTaskScreen extends StatefulWidget {
 class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
   static const int _titleMaxLength = 50;
   static const int _descriptionMaxLength = 300;
+  static const int _maxSubtasks = 10;
 
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleController;
   late final TextEditingController _descriptionController;
+  final _subtaskController = TextEditingController();
 
   // Estado local do formulário: só interessa a este ecrã, por isso usa
   // setState em vez de Provider.
   late TaskCategory _category;
   late TaskPriority _priority;
   late DateTime _dueDate;
+  late List<Subtask> _subtasks;
   bool _isSaving = false;
 
   bool get _isEditing => widget.task != null;
@@ -47,12 +51,15 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
     _category = task?.category ?? TaskCategory.personal;
     _priority = task?.priority ?? TaskPriority.medium;
     _dueDate = task?.dueDate ?? DateUtils.dateOnly(DateTime.now());
+    // Cópia da lista, para só alterar a tarefa quando o utilizador guardar
+    _subtasks = [...?task?.subtasks];
   }
 
   @override
   void dispose() {
     _titleController.dispose();
     _descriptionController.dispose();
+    _subtaskController.dispose();
     super.dispose();
   }
 
@@ -67,6 +74,21 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return 'Escreve uma descrição.';
     return null;
+  }
+
+  void _addSubtask() {
+    final text = _subtaskController.text.trim();
+    if (text.isEmpty) return;
+
+    if (_subtasks.length >= _maxSubtasks) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Máximo de $_maxSubtasks subtarefas.')),
+      );
+      return;
+    }
+
+    setState(() => _subtasks.add(Subtask(title: text)));
+    _subtaskController.clear();
   }
 
   Future<void> _pickDueDate() async {
@@ -91,6 +113,13 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
     // 1. Validação dos campos
     if (!_formKey.currentState!.validate()) return;
 
+    // Se ficou uma subtarefa escrita mas não adicionada, adiciona-a
+    final pending = _subtaskController.text.trim();
+    if (pending.isNotEmpty && _subtasks.length < _maxSubtasks) {
+      _subtasks.add(Subtask(title: pending));
+      _subtaskController.clear();
+    }
+
     // 2. Ao editar, pede confirmação antes de guardar
     if (_isEditing) {
       final confirmed = await showConfirmDialog(
@@ -111,6 +140,7 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
       priority: _priority,
       dueDate: _dueDate,
       isCompleted: widget.task?.isCompleted ?? false,
+      subtasks: _subtasks,
       createdAt: widget.task?.createdAt,
     );
 
@@ -231,6 +261,53 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
                 onPressed: _isSaving ? null : _pickDueDate,
                 icon: const Icon(Icons.calendar_today),
                 label: Text(formatDate(_dueDate)),
+              ),
+              const SizedBox(height: 16),
+
+              // Subtarefas
+              _SectionLabel('Subtarefas (${_subtasks.length}/$_maxSubtasks)'),
+              for (var i = 0; i < _subtasks.length; i++)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  leading: Icon(
+                    _subtasks[i].isDone
+                        ? Icons.check_circle
+                        : Icons.radio_button_unchecked,
+                    size: 20,
+                  ),
+                  title: Text(_subtasks[i].title),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.close),
+                    tooltip: 'Remover subtarefa',
+                    onPressed: _isSaving
+                        ? null
+                        : () => setState(() => _subtasks.removeAt(i)),
+                  ),
+                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _subtaskController,
+                      maxLength: 50,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        hintText: 'Nova subtarefa',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                        counterText: '',
+                      ),
+                      onSubmitted: (_) => _addSubtask(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    icon: const Icon(Icons.add),
+                    tooltip: 'Adicionar subtarefa',
+                    onPressed: _isSaving ? null : _addSubtask,
+                  ),
+                ],
               ),
               const SizedBox(height: 32),
 

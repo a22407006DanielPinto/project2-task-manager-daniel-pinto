@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import 'subtask.dart';
+
 /// Categorias possíveis de uma tarefa (label para mostrar + ícone).
 enum TaskCategory {
   school('Escola', Icons.school),
@@ -25,7 +27,7 @@ enum TaskPriority {
   final Color color;
 }
 
-/// Modelo de uma tarefa guardada no Firestore.
+/// Modelo de uma tarefa guardada em users/{uid}/tasks.
 class Task {
   /// ID do documento no Firestore (null enquanto a tarefa não foi gravada).
   final String? id;
@@ -35,6 +37,7 @@ class Task {
   final TaskPriority priority;
   final DateTime dueDate;
   final bool isCompleted;
+  final List<Subtask> subtasks;
 
   /// Preenchido pelo servidor do Firestore ao criar (pode ser null).
   final DateTime? createdAt;
@@ -47,6 +50,7 @@ class Task {
     required this.priority,
     required this.dueDate,
     this.isCompleted = false,
+    this.subtasks = const [],
     this.createdAt,
   });
 
@@ -56,6 +60,13 @@ class Task {
     final today = DateTime(now.year, now.month, now.day);
     return !isCompleted && dueDate.isBefore(today);
   }
+
+  /// Número de subtarefas já concluídas.
+  int get completedSubtasks => subtasks.where((s) => s.isDone).length;
+
+  /// Progresso das subtarefas, entre 0 e 1 (0 se não houver subtarefas).
+  double get progress =>
+      subtasks.isEmpty ? 0 : completedSubtasks / subtasks.length;
 
   /// Cria uma Task a partir de um documento do Firestore.
   /// Usa valores por defeito para nunca falhar com campos em falta (null safety).
@@ -75,6 +86,7 @@ class Task {
           TaskPriority.medium,
       dueDate: _toDate(data['dueDate']) ?? DateTime.now(),
       isCompleted: data['isCompleted'] as bool? ?? false,
+      subtasks: _toSubtasks(data['subtasks']),
       createdAt: _toDate(data['createdAt']),
     );
   }
@@ -89,11 +101,22 @@ class Task {
       'priority': priority.name,
       'dueDate': Timestamp.fromDate(dueDate),
       'isCompleted': isCompleted,
+      'subtasks': subtasks.map((s) => s.toMap()).toList(),
     };
   }
 
   /// O Firestore guarda datas como Timestamp; converte para DateTime.
   static DateTime? _toDate(dynamic value) {
     return value is Timestamp ? value.toDate() : null;
+  }
+
+  /// Converte a lista guardada no Firestore numa lista de Subtask.
+  /// Ignora valores inválidos em vez de falhar.
+  static List<Subtask> _toSubtasks(dynamic value) {
+    if (value is! List) return [];
+    return value
+        .whereType<Map>()
+        .map((map) => Subtask.fromMap(Map<String, dynamic>.from(map)))
+        .toList();
   }
 }

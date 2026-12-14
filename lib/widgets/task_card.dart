@@ -51,7 +51,7 @@ class TaskCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    // Categoria e prioridade
+                    // Categoria, prioridade e progresso das subtarefas
                     Row(
                       children: [
                         Icon(task.category.icon, size: 16, color: Colors.grey),
@@ -61,6 +61,19 @@ class TaskCard extends StatelessWidget {
                         Icon(Icons.flag, size: 16, color: task.priority.color),
                         const SizedBox(width: 4),
                         Text(task.priority.label, style: textTheme.bodySmall),
+                        if (task.subtasks.isNotEmpty) ...[
+                          const SizedBox(width: 12),
+                          const Icon(
+                            Icons.checklist,
+                            size: 16,
+                            color: Colors.grey,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${task.completedSubtasks}/${task.subtasks.length}',
+                            style: textTheme.bodySmall,
+                          ),
+                        ],
                       ],
                     ),
                   ],

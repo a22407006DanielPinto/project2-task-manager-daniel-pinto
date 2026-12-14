@@ -44,6 +44,39 @@ class TaskListScreen extends StatelessWidget {
     await runTaskAction(context, () => provider.toggleCompleted(task));
   }
 
+  /// Apaga todas as concluídas de uma vez (batch write no Firestore).
+  Future<void> _deleteCompleted(BuildContext context) async {
+    final provider = context.read<TaskProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Apagar concluídas?',
+      message:
+          'Todas as tarefas concluídas vão ser apagadas. '
+          'Esta ação não pode ser desfeita.',
+      confirmLabel: 'Apagar',
+      isDestructive: true,
+    );
+    if (!confirmed || !context.mounted) return;
+
+    try {
+      final count = await provider.deleteCompletedTasks();
+      final message = switch (count) {
+        0 => 'Não há tarefas concluídas para apagar.',
+        1 => '1 tarefa apagada.',
+        _ => '$count tarefas apagadas.',
+      };
+      messenger.showSnackBar(SnackBar(content: Text(message)));
+    } on AppException catch (e) {
+      if (e.isOffline) {
+        messenger.showSnackBar(SnackBar(content: Text(e.message)));
+        return;
+      }
+      if (context.mounted) showErrorDialog(context, e.message);
+    }
+  }
+
   /// Mensagem de lista vazia adaptada ao filtro escolhido.
   String _emptyMessage(TaskFilter filter) {
     return switch (filter) {
@@ -104,6 +137,11 @@ class TaskListScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('As Minhas Tarefas'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.delete_sweep),
+            tooltip: 'Apagar concluídas',
+            onPressed: () => _deleteCompleted(context),
+          ),
           IconButton(
             icon: const Icon(Icons.account_circle),
             tooltip: 'Perfil',

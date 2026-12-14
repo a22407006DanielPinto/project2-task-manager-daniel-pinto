@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../models/app_settings.dart';
 import '../models/task.dart';
+import '../models/user_profile.dart';
 
 /// Erro com uma mensagem já pronta para mostrar ao utilizador.
 class AppException implements Exception {
@@ -18,16 +20,32 @@ class AppException implements Exception {
   String toString() => message;
 }
 
-/// Serviço responsável por todas as operações na coleção 'tasks'.
+/// Serviço responsável por todas as operações no Firestore.
+/// Os dados de cada utilizador ficam isolados em users/{userId}/...
 class FirestoreService {
-  static const String _collection = 'tasks';
-
-  /// Tempo máximo de espera por uma escrita antes de assumir que não há rede.
+  /// Tempo máximo de espera antes de assumir que não há rede.
   static const Duration _timeout = Duration(seconds: 10);
 
-  final CollectionReference<Map<String, dynamic>> _tasksRef = FirebaseFirestore
-      .instance
-      .collection(_collection);
+  final String userId;
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
+
+  FirestoreService(this.userId);
+
+  /// Documento do utilizador: users/{userId}
+  DocumentReference<Map<String, dynamic>> get _userRef =>
+      _db.collection('users').doc(userId);
+
+  /// Tarefas do utilizador: users/{userId}/tasks
+  CollectionReference<Map<String, dynamic>> get _tasksRef =>
+      _userRef.collection('tasks');
+
+  /// Preferências do utilizador: users/{userId}/settings/preferences
+  DocumentReference<Map<String, dynamic>> get _settingsRef =>
+      _userRef.collection('settings').doc('preferences');
+
+  // ---------------------------------------------------------------------------
+  // Tarefas
+  // ---------------------------------------------------------------------------
 
   /// Stream em tempo real das tarefas, ordenadas pela data limite.
   /// [isCompleted]: null = todas, true = concluídas, false = pendentes.
@@ -46,7 +64,6 @@ class FirestoreService {
   }
 
   /// Stream em tempo real de uma única tarefa (null se tiver sido apagada).
-  /// Usada no ecrã de detalhe para se atualizar sozinho depois de editar.
   Stream<Task?> getTaskById(String id) {
     return _tasksRef
         .doc(id)
@@ -89,19 +106,105 @@ class FirestoreService {
     return _run(() => _tasksRef.doc(id).delete());
   }
 
-  /// Executa uma operação com timeout e converte qualquer erro
-  /// numa AppException com mensagem amigável (evita repetir try-catch).
-  Future<void> _run(Future<void> Function() operation) async {
+  /// Marca/desmarca uma subtarefa com uma TRANSAÇÃO: lê a tarefa e escreve
+  /// a lista atualizada de forma atómica. Assim, duas alterações feitas ao
+  /// mesmo tempo (ex.: em dois telemóveis) não se apagam uma à outra.
+  Future<void> toggleSubtask(String taskId, int index) {
+    return _run(
+      () => _db.runTransaction((transaction) async {
+        final ref = _tasksRef.doc(taskId);
+        final snapshot = await transaction.get(ref);
+        if (!snapshot.exists) {
+          throw const AppException('Esta tarefa já não existe.');
+        }
+
+        final subtasks = Task.fromFirestore(snapshot).subtasks;
+        if (index < 0 || index >= subtasks.length) return;
+
+        final updated = [...subtasks];
+        updated[index] = updated[index].copyWith(
+          isDone: !updated[index].isDone,
+        );
+        transaction.update(ref, {
+          'subtasks': updated.map((s) => s.toMap()).toList(),
+        });
+      }),
+      // As transações precisam do servidor: não ficam em fila sem internet
+      canQueueOffline: false,
+    );
+  }
+
+  /// Apaga todas as tarefas concluídas com uma BATCH WRITE: as operações
+  /// são enviadas juntas e aplicadas todas ou nenhuma.
+  /// Devolve quantas tarefas foram apagadas.
+  Future<int> deleteCompletedTasks() {
+    return _run(() async {
+      final snapshot = await _tasksRef
+          .where('isCompleted', isEqualTo: true)
+          .get();
+      if (snapshot.docs.isEmpty) return 0;
+
+      final batch = _db.batch();
+      for (final doc in snapshot.docs) {
+        batch.delete(doc.reference);
+      }
+      await batch.commit();
+      return snapshot.docs.length;
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Perfil e preferências
+  // ---------------------------------------------------------------------------
+
+  /// Guarda o perfil em users/{userId} (merge: não apaga outros campos).
+  Future<void> saveUserProfile(UserProfile profile) {
+    return _run(
+      () => _userRef.set(profile.toFirestore(), SetOptions(merge: true)),
+    );
+  }
+
+  /// Lê as preferências (valores por defeito se ainda não existirem).
+  Future<AppSettings> getSettings() async {
+    final doc = await _settingsRef.get().timeout(_timeout);
+    return AppSettings.fromMap(doc.data());
+  }
+
+  /// Guarda as preferências do utilizador.
+  Future<void> saveSettings(AppSettings settings) {
+    return _run(
+      () => _settingsRef.set(settings.toMap(), SetOptions(merge: true)),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tratamento de erros
+  // ---------------------------------------------------------------------------
+
+  /// Executa uma operação com timeout e converte qualquer erro numa
+  /// AppException com mensagem amigável (evita repetir try-catch).
+  /// [canQueueOffline]: false para operações que precisam mesmo do servidor.
+  Future<T> _run<T>(
+    Future<T> Function() operation, {
+    bool canQueueOffline = true,
+  }) async {
     try {
-      await operation().timeout(_timeout);
+      return await operation().timeout(_timeout);
     } on TimeoutException {
+      if (canQueueOffline) {
+        throw const AppException(
+          'Sem ligação à internet. A alteração será sincronizada '
+          'quando voltares a estar online.',
+          isOffline: true,
+        );
+      }
       throw const AppException(
-        'Sem ligação à internet. A alteração será sincronizada '
-        'quando voltares a estar online.',
-        isOffline: true,
+        'Sem ligação à internet. Esta ação precisa de internet.',
       );
     } on FirebaseException catch (e) {
       throw AppException(friendlyMessage(e));
+    } on AppException {
+      rethrow;
     } catch (_) {
       throw const AppException('Ocorreu um erro inesperado.');
     }
