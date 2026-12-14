@@ -5,11 +5,11 @@ import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
 import '../task_list_screen.dart';
+import 'lock_gate.dart';
 import 'login_screen.dart';
 
 /// Decide o primeiro ecrã: login (sem sessão) ou tarefas (com sessão).
-/// O StreamBuilder reage sozinho quando o utilizador entra ou sai,
-/// por isso nenhum ecrã precisa de navegar depois do login/logout.
+/// As tarefas ficam protegidas pelo LockGate (Face ID, se ativo).
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
@@ -18,20 +18,16 @@ class AuthGate extends StatelessWidget {
     return StreamBuilder<User?>(
       stream: context.read<AuthProvider>().authStateChanges,
       builder: (context, snapshot) {
-        // A verificar se já existe uma sessão guardada
+        // A verificar se já existe sessão guardada
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
         }
 
-        // Com sessão (o Firebase guarda-a entre reinícios da app)
-        if (snapshot.data != null) {
-          return const TaskListScreen();
-        }
+        if (snapshot.data == null) return const LoginScreen();
 
-        // Sem sessão (ou erro ao ler o estado): pede login
-        return const LoginScreen();
+        return const LockGate(child: TaskListScreen());
       },
     );
   }

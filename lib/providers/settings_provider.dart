@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_settings.dart';
+import '../services/biometric_service.dart';
 import '../services/firestore_service.dart';
 
-/// Preferências do utilizador (por agora, o tema claro/escuro).
-/// Ficam guardadas no Firestore em users/{uid}/settings/preferences,
-/// por isso acompanham a conta em qualquer dispositivo.
+/// Preferências do utilizador:
+/// - tema (guardado na conta, no Firestore);
+/// - bloqueio com Face ID (guardado só neste telemóvel, porque a
+///   biometria é do aparelho e não da conta).
+/// É criado de novo sempre que o utilizador muda (ver main.dart).
 class SettingsProvider extends ChangeNotifier {
   /// uid do utilizador (null quando não há sessão).
   final String? userId;
@@ -14,42 +18,108 @@ class SettingsProvider extends ChangeNotifier {
       ? null
       : FirestoreService(userId!);
 
-  AppSettings _settings = const AppSettings();
+  final BiometricService _biometric = BiometricService();
+
+  AppSettings _settings = AppSettings.fromMap(null);
+  bool _biometricLock = false;
+
+  /// true depois de ler a preferência do Face ID (o ecrã de bloqueio
+  /// espera por isto para não mostrar as tarefas antes do tempo).
+  bool _isLoaded = false;
+
+  /// Evita notificar depois de o provider ter sido descartado.
   bool _disposed = false;
 
   SettingsProvider(this.userId) {
-    _load();
+    _loadSettings();
+    _loadBiometricLock();
   }
 
   ThemeMode get themeMode => _settings.themeMode;
+  bool get biometricLock => _biometricLock;
+  bool get isLoaded => _isLoaded;
 
-  Future<void> _load() async {
+  /// Chave por utilizador: cada conta tem a sua escolha neste telemóvel.
+  String get _biometricKey => 'biometric_lock_$userId';
+
+  // ---------------------------------------------------------------------------
+  // Tema
+  // ---------------------------------------------------------------------------
+
+  Future<void> _loadSettings() async {
     final service = _service;
     if (service == null) return;
-
     try {
-      final loaded = await service.getSettings();
-      // O provider pode ter sido substituído entretanto (mudança de conta)
-      if (_disposed) return;
-      _settings = loaded;
-      notifyListeners();
+      _settings = await service.getSettings();
+      _notify();
     } catch (_) {
-      // Sem internet e sem cache: fica com os valores por defeito
+      // Sem internet: fica o tema por defeito
     }
   }
 
+  /// Aplica o tema logo e depois guarda-o na conta.
   Future<void> setThemeMode(ThemeMode mode) async {
     if (mode == _settings.themeMode) return;
-
-    // Aplica logo na app e depois grava na conta
     _settings = _settings.copyWith(themeMode: mode);
-    notifyListeners();
+    _notify();
 
+    final service = _service;
+    if (service == null) return;
     try {
-      await _service?.saveSettings(_settings);
+      await service.saveSettings(_settings);
     } catch (_) {
-      // Sem internet: já está aplicado e o Firestore sincroniza depois
+      // O tema já foi aplicado; sincroniza quando houver internet
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Face ID
+  // ---------------------------------------------------------------------------
+
+  Future<void> _loadBiometricLock() async {
+    try {
+      if (userId != null) {
+        final prefs = await SharedPreferences.getInstance();
+        _biometricLock = prefs.getBool(_biometricKey) ?? false;
+      }
+    } catch (_) {
+      _biometricLock = false;
+    }
+    _isLoaded = true;
+    _notify();
+  }
+
+  /// Ativa o bloqueio. Pede o Face ID primeiro, para confirmar que
+  /// funciona (e o utilizador não ficar trancado fora da app).
+  /// Devolve false se o Face ID não reconhecer a pessoa.
+  Future<bool> enableBiometricLock() async {
+    if (!await _biometric.isAvailable()) {
+      throw const AppException(
+        'O Face ID não está disponível ou não está configurado '
+        'neste dispositivo.',
+      );
+    }
+    final ok = await _biometric.authenticate();
+    if (!ok) return false;
+
+    await _saveBiometricLock(true);
+    return true;
+  }
+
+  Future<void> disableBiometricLock() => _saveBiometricLock(false);
+
+  /// Pedido de Face ID usado no ecrã de bloqueio.
+  Future<bool> unlockWithBiometrics() => _biometric.authenticate();
+
+  Future<void> _saveBiometricLock(bool value) async {
+    _biometricLock = value;
+    _notify();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_biometricKey, value);
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
   }
 
   @override

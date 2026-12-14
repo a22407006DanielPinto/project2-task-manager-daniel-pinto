@@ -30,6 +30,8 @@
 	<string>A câmara é usada para tirares fotos para as tuas tarefas e para a foto de perfil.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>A galeria é usada para escolheres imagens para as tuas tarefas e para a foto de perfil.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>O Face ID é usado para proteger as tuas tarefas quando abres a app.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

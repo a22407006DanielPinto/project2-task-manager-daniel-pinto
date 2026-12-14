@@ -2,10 +2,54 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/settings_provider.dart';
+import '../../services/firestore_service.dart';
+import '../../widgets/dialogs.dart';
 
-/// Preferências do utilizador, guardadas na conta (Firestore).
-class SettingsScreen extends StatelessWidget {
+/// Definições: tema da app e bloqueio com Face ID.
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  /// true enquanto o Face ID está a ser pedido (desativa o interruptor).
+  bool _isChanging = false;
+
+  Future<void> _toggleBiometricLock(bool enable) async {
+    final settings = context.read<SettingsProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+
+    setState(() => _isChanging = true);
+    try {
+      if (enable) {
+        final ok = await settings.enableBiometricLock();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              ok
+                  ? 'Bloqueio com Face ID ativado.'
+                  : 'Face ID não confirmado. O bloqueio não foi ativado.',
+            ),
+          ),
+        );
+      } else {
+        await settings.disableBiometricLock();
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Bloqueio com Face ID desativado.')),
+        );
+      }
+    } on AppException catch (e) {
+      if (mounted) showErrorDialog(context, e.message);
+    } catch (_) {
+      if (mounted) {
+        showErrorDialog(context, 'Não foi possível guardar a preferência.');
+      }
+    } finally {
+      if (mounted) setState(() => _isChanging = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -18,39 +62,40 @@ class SettingsScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text('Aparência', style: textTheme.titleSmall),
+            // Tema
+            Text('Tema', style: textTheme.titleSmall),
             const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<ThemeMode>(
-                segments: const [
-                  ButtonSegment(
-                    value: ThemeMode.system,
-                    icon: Icon(Icons.brightness_auto),
-                    label: Text('Sistema'),
-                  ),
-                  ButtonSegment(
-                    value: ThemeMode.light,
-                    icon: Icon(Icons.light_mode),
-                    label: Text('Claro'),
-                  ),
-                  ButtonSegment(
-                    value: ThemeMode.dark,
-                    icon: Icon(Icons.dark_mode),
-                    label: Text('Escuro'),
-                  ),
-                ],
-                selected: {settings.themeMode},
-                showSelectedIcon: false,
-                onSelectionChanged: (selection) => context
-                    .read<SettingsProvider>()
-                    .setThemeMode(selection.first),
-              ),
+            SegmentedButton<ThemeMode>(
+              segments: const [
+                ButtonSegment(value: ThemeMode.system, label: Text('Sistema')),
+                ButtonSegment(value: ThemeMode.light, label: Text('Claro')),
+                ButtonSegment(value: ThemeMode.dark, label: Text('Escuro')),
+              ],
+              selected: {settings.themeMode},
+              onSelectionChanged: (selection) =>
+                  settings.setThemeMode(selection.first),
             ),
             const SizedBox(height: 8),
             Text(
               'A preferência fica guardada na tua conta.',
               style: textTheme.bodySmall,
+            ),
+            const SizedBox(height: 24),
+
+            // Segurança
+            Text('Segurança', style: textTheme.titleSmall),
+            const SizedBox(height: 8),
+            Card(
+              child: SwitchListTile(
+                secondary: const Icon(Icons.face),
+                title: const Text('Bloquear com Face ID'),
+                subtitle: const Text(
+                  'Pede o Face ID sempre que abres a app. '
+                  'Fica guardado só neste telemóvel.',
+                ),
+                value: settings.biometricLock,
+                onChanged: _isChanging ? null : _toggleBiometricLock,
+              ),
             ),
           ],
         ),
