@@ -33,7 +33,7 @@ enum WeatherCondition {
   }
 }
 
-/// Tempo atual devolvido pela API Open-Meteo.
+/// Tempo atual devolvido pela API Open-Meteo (endpoint 1).
 class Weather {
   final double temperature;
   final double windSpeed;
@@ -55,5 +55,77 @@ class Weather {
         (json['weathercode'] as num?)?.toInt() ?? -1,
       ),
     );
+  }
+}
+
+/// Previsão de um dia (endpoint 2: previsão de 7 dias).
+class DailyForecast {
+  final DateTime date;
+  final double maxTemp;
+  final double minTemp;
+
+  /// Probabilidade máxima de chuva nesse dia (0 a 100).
+  final int rainChance;
+  final WeatherCondition condition;
+
+  const DailyForecast({
+    required this.date,
+    required this.maxTemp,
+    required this.minTemp,
+    required this.rainChance,
+    required this.condition,
+  });
+
+  /// A API devolve listas paralelas: time[i], weather_code[i], ...
+  /// Junta-as numa lista de dias. Ignora valores em falta.
+  static List<DailyForecast> listFromJson(Map<String, dynamic> daily) {
+    final dates = daily['time'];
+    final codes = daily['weather_code'];
+    final maxTemps = daily['temperature_2m_max'];
+    final minTemps = daily['temperature_2m_min'];
+    final rain = daily['precipitation_probability_max'];
+
+    if (dates is! List ||
+        codes is! List ||
+        maxTemps is! List ||
+        minTemps is! List ||
+        rain is! List) {
+      return [];
+    }
+
+    final days = <DailyForecast>[];
+    for (var i = 0; i < dates.length; i++) {
+      final date = DateTime.tryParse('${dates[i]}');
+      if (date == null) continue;
+
+      days.add(
+        DailyForecast(
+          date: date,
+          maxTemp: _numberAt(maxTemps, i),
+          minTemp: _numberAt(minTemps, i),
+          rainChance: _numberAt(rain, i).round(),
+          condition: WeatherCondition.fromCode(
+            _numberAt(codes, i, fallback: -1).toInt(),
+          ),
+        ),
+      );
+    }
+    return days;
+  }
+
+  /// Melhor dia para uma tarefa: o que tem menos probabilidade de chuva
+  /// (em caso de empate, fica o mais cedo).
+  static DailyForecast? bestDay(List<DailyForecast> days) {
+    if (days.isEmpty) return null;
+    return days.reduce(
+      (best, day) => day.rainChance < best.rainChance ? day : best,
+    );
+  }
+
+  /// Lê o número na posição [index] (a API pode enviar null).
+  static double _numberAt(List list, int index, {double fallback = 0}) {
+    if (index >= list.length) return fallback;
+    final value = list[index];
+    return value is num ? value.toDouble() : fallback;
   }
 }

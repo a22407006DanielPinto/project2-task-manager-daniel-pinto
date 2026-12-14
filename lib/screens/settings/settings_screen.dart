@@ -4,8 +4,9 @@ import 'package:provider/provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/firestore_service.dart';
 import '../../widgets/dialogs.dart';
+import 'city_search_screen.dart';
 
-/// Definições: tema da app e bloqueio com Face ID.
+/// Definições: tema, cidade do tempo e bloqueio com Face ID.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -16,6 +17,13 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   /// true enquanto o Face ID está a ser pedido (desativa o interruptor).
   bool _isChanging = false;
+
+  void _openCitySearch() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const CitySearchScreen()),
+    );
+  }
 
   Future<void> _toggleBiometricLock(bool enable) async {
     final settings = context.read<SettingsProvider>();
@@ -79,6 +87,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
             Text(
               'A preferência fica guardada na tua conta.',
               style: textTheme.bodySmall,
+            ),
+            const SizedBox(height: 24),
+
+            // Tempo
+            Text('Tempo', style: textTheme.titleSmall),
+            const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.location_city),
+                title: Text(settings.city.label),
+                subtitle: const Text(
+                  'Cidade usada no cartão do tempo e na previsão.',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _openCitySearch,
+              ),
             ),
             const SizedBox(height: 24),
 

@@ -5,11 +5,13 @@ import 'package:provider/provider.dart';
 
 import '../models/subtask.dart';
 import '../models/task.dart';
+import '../providers/settings_provider.dart';
 import '../providers/task_provider.dart';
 import '../services/firestore_service.dart';
 import '../services/image_service.dart';
 import '../utils/formatters.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/forecast_sheet.dart';
 import '../widgets/image_source_sheet.dart';
 
 /// Formulário reutilizado para criar e para editar tarefas.
@@ -149,6 +151,21 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
     if (picked != null) {
       setState(() => _dueDate = picked);
     }
+  }
+
+  /// Mostra a previsão de 7 dias (API do tempo) e usa o dia escolhido
+  /// como data limite da tarefa.
+  Future<void> _suggestBestDay() async {
+    final city = context.read<SettingsProvider>().city;
+    final picked = await showForecastSheet(context, city);
+    if (picked == null || !mounted) return;
+
+    setState(() => _dueDate = DateUtils.dateOnly(picked));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Data limite alterada para ${formatDate(_dueDate)}.'),
+      ),
+    );
   }
 
   Future<void> _save() async {
@@ -392,12 +409,18 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Data limite
+              // Data limite (calendário ou sugestão pela previsão do tempo)
               const _SectionLabel('Data limite'),
               OutlinedButton.icon(
                 onPressed: _isSaving ? null : _pickDueDate,
                 icon: const Icon(Icons.calendar_today),
                 label: Text(formatDate(_dueDate)),
+              ),
+              const SizedBox(height: 4),
+              TextButton.icon(
+                onPressed: _isSaving ? null : _suggestBestDay,
+                icon: const Icon(Icons.wb_sunny_outlined),
+                label: const Text('Sugerir melhor dia (previsão do tempo)'),
               ),
               const SizedBox(height: 16),
 

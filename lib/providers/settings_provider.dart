@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_settings.dart';
+import '../models/city.dart';
 import '../services/biometric_service.dart';
 import '../services/firestore_service.dart';
 
 /// Preferências do utilizador:
-/// - tema (guardado na conta, no Firestore);
+/// - tema e cidade do tempo (guardados na conta, no Firestore);
 /// - bloqueio com Face ID (guardado só neste telemóvel, porque a
 ///   biometria é do aparelho e não da conta).
 /// É criado de novo sempre que o utilizador muda (ver main.dart).
@@ -20,7 +21,7 @@ class SettingsProvider extends ChangeNotifier {
 
   final BiometricService _biometric = BiometricService();
 
-  AppSettings _settings = AppSettings.fromMap(null);
+  AppSettings _settings = const AppSettings();
   bool _biometricLock = false;
 
   /// true depois de ler a preferência do Face ID (o ecrã de bloqueio
@@ -36,6 +37,7 @@ class SettingsProvider extends ChangeNotifier {
   }
 
   ThemeMode get themeMode => _settings.themeMode;
+  City get city => _settings.city;
   bool get biometricLock => _biometricLock;
   bool get isLoaded => _isLoaded;
 
@@ -43,7 +45,7 @@ class SettingsProvider extends ChangeNotifier {
   String get _biometricKey => 'biometric_lock_$userId';
 
   // ---------------------------------------------------------------------------
-  // Tema
+  // Tema e cidade (Firestore)
   // ---------------------------------------------------------------------------
 
   Future<void> _loadSettings() async {
@@ -53,7 +55,7 @@ class SettingsProvider extends ChangeNotifier {
       _settings = await service.getSettings();
       _notify();
     } catch (_) {
-      // Sem internet: fica o tema por defeito
+      // Sem internet: ficam os valores por defeito
     }
   }
 
@@ -62,18 +64,29 @@ class SettingsProvider extends ChangeNotifier {
     if (mode == _settings.themeMode) return;
     _settings = _settings.copyWith(themeMode: mode);
     _notify();
+    await _saveSettings();
+  }
 
+  /// Muda a cidade do tempo e guarda-a na conta.
+  Future<void> setCity(City city) async {
+    if (city == _settings.city) return;
+    _settings = _settings.copyWith(city: city);
+    _notify();
+    await _saveSettings();
+  }
+
+  Future<void> _saveSettings() async {
     final service = _service;
     if (service == null) return;
     try {
       await service.saveSettings(_settings);
     } catch (_) {
-      // O tema já foi aplicado; sincroniza quando houver internet
+      // Já foi aplicado na app; sincroniza quando houver internet
     }
   }
 
   // ---------------------------------------------------------------------------
-  // Face ID
+  // Face ID (local)
   // ---------------------------------------------------------------------------
 
   Future<void> _loadBiometricLock() async {

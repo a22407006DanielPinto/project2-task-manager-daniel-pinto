@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../models/city.dart';
 import '../models/weather.dart';
+import '../providers/settings_provider.dart';
 import '../services/weather_service.dart';
 
-/// Cartão com o tempo atual em Lisboa (API externa Open-Meteo).
+/// Cartão com o tempo atual na cidade escolhida nas Definições.
 /// Usa setState porque este estado só interessa a este widget.
 class WeatherCard extends StatefulWidget {
   const WeatherCard({super.key});
@@ -14,30 +17,39 @@ class WeatherCard extends StatefulWidget {
 
 class _WeatherCardState extends State<WeatherCard> {
   final WeatherService _weatherService = WeatherService();
-  late Future<Weather> _weatherFuture;
 
-  @override
-  void initState() {
-    super.initState();
-    // O pedido é feito uma vez, quando o cartão aparece
-    _weatherFuture = _weatherService.fetchCurrentWeather();
+  /// Cidade do último pedido (para saber se mudou nas Definições).
+  City? _city;
+  Future<ApiResult<Weather>>? _weatherFuture;
+
+  void _load(City city, {bool forceRefresh = false}) {
+    _city = city;
+    _weatherFuture = _weatherService.fetchCurrentWeather(
+      city,
+      forceRefresh: forceRefresh,
+    );
   }
 
+  /// Botão "Atualizar": ignora a cache e pede dados novos.
   void _reload() {
-    setState(() {
-      _weatherFuture = _weatherService.fetchCurrentWeather();
-    });
+    final city = _city;
+    if (city == null) return;
+    setState(() => _load(city, forceRefresh: true));
   }
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final city = context.watch<SettingsProvider>().city;
+
+    // Primeira vez, ou a cidade mudou: pede o tempo dessa cidade
+    if (city != _city) _load(city);
 
     return Card(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: FutureBuilder<Weather>(
+        child: FutureBuilder<ApiResult<Weather>>(
           future: _weatherFuture,
           builder: (context, snapshot) {
             // A carregar
@@ -55,7 +67,7 @@ class _WeatherCardState extends State<WeatherCard> {
               );
             }
 
-            // Erro: mostra a mensagem e deixa tentar outra vez
+            // Erro sem dados guardados: mostra a mensagem e deixa tentar
             if (snapshot.hasError) {
               return Row(
                 children: [
@@ -71,9 +83,9 @@ class _WeatherCardState extends State<WeatherCard> {
               );
             }
 
-            // Sucesso
-            final weather = snapshot.data;
-            if (weather == null) return const SizedBox.shrink();
+            final result = snapshot.data;
+            if (result == null) return const SizedBox.shrink();
+            final weather = result.data;
 
             return Row(
               children: [
@@ -88,7 +100,9 @@ class _WeatherCardState extends State<WeatherCard> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Lisboa · ${weather.temperature.round()}°C',
+                        '${city.name} · ${weather.temperature.round()}°C',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
@@ -98,6 +112,17 @@ class _WeatherCardState extends State<WeatherCard> {
                         'Vento ${weather.windSpeed.round()} km/h',
                         style: textTheme.bodySmall,
                       ),
+                      // Dados antigos (sem internet ou limite de pedidos)
+                      if (result.isStale)
+                        Text(
+                          '${result.warning ?? ''} '
+                          'Dados guardados ${result.staleLabel}.',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: Colors.orange,
+                          ),
+                        ),
                     ],
                   ),
                 ),
