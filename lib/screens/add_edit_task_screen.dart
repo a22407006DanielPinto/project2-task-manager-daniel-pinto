@@ -1,0 +1,284 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../models/task.dart';
+import '../providers/task_provider.dart';
+import '../services/firestore_service.dart';
+import '../utils/formatters.dart';
+import '../widgets/dialogs.dart';
+
+/// Formulário reutilizado para criar e para editar tarefas.
+class AddEditTaskScreen extends StatefulWidget {
+  /// Tarefa a editar. Se for null, o ecrã funciona em modo "criar".
+  final Task? task;
+
+  const AddEditTaskScreen({super.key, this.task});
+
+  @override
+  State<AddEditTaskScreen> createState() => _AddEditTaskScreenState();
+}
+
+class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
+  static const int _titleMaxLength = 50;
+  static const int _descriptionMaxLength = 300;
+
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _titleController;
+  late final TextEditingController _descriptionController;
+
+  // Estado local do formulário: só interessa a este ecrã, por isso usa
+  // setState em vez de Provider.
+  late TaskCategory _category;
+  late TaskPriority _priority;
+  late DateTime _dueDate;
+  bool _isSaving = false;
+
+  bool get _isEditing => widget.task != null;
+
+  @override
+  void initState() {
+    super.initState();
+    // Em modo editar, o formulário começa preenchido com os dados atuais
+    final task = widget.task;
+    _titleController = TextEditingController(text: task?.title ?? '');
+    _descriptionController = TextEditingController(
+      text: task?.description ?? '',
+    );
+    _category = task?.category ?? TaskCategory.personal;
+    _priority = task?.priority ?? TaskPriority.medium;
+    _dueDate = task?.dueDate ?? DateUtils.dateOnly(DateTime.now());
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _descriptionController.dispose();
+    super.dispose();
+  }
+
+  String? _validateTitle(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return 'Escreve um título.';
+    if (text.length < 3) return 'O título deve ter pelo menos 3 caracteres.';
+    return null;
+  }
+
+  String? _validateDescription(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return 'Escreve uma descrição.';
+    return null;
+  }
+
+  Future<void> _pickDueDate() async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    // Não deixa escolher datas passadas, exceto a data original
+    // de uma tarefa atrasada que esteja a ser editada.
+    final firstDate = _dueDate.isBefore(today) ? _dueDate : today;
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _dueDate,
+      firstDate: firstDate,
+      lastDate: DateTime(today.year + 5),
+    );
+
+    if (picked != null) {
+      setState(() => _dueDate = picked);
+    }
+  }
+
+  Future<void> _save() async {
+    // 1. Validação dos campos
+    if (!_formKey.currentState!.validate()) return;
+
+    // 2. Ao editar, pede confirmação antes de guardar
+    if (_isEditing) {
+      final confirmed = await showConfirmDialog(
+        context,
+        title: 'Guardar alterações?',
+        message: 'As alterações a esta tarefa vão ser guardadas.',
+        confirmLabel: 'Guardar',
+      );
+      if (!confirmed || !mounted) return;
+    }
+
+    // 3. Constrói a tarefa (mantém o ID e o estado se estiver a editar)
+    final task = Task(
+      id: widget.task?.id,
+      title: _titleController.text.trim(),
+      description: _descriptionController.text.trim(),
+      category: _category,
+      priority: _priority,
+      dueDate: _dueDate,
+      isCompleted: widget.task?.isCompleted ?? false,
+      createdAt: widget.task?.createdAt,
+    );
+
+    // Guarda as referências antes do await, porque depois o ecrã fecha
+    final provider = context.read<TaskProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+
+    setState(() => _isSaving = true);
+
+    try {
+      if (_isEditing) {
+        await provider.updateTask(task);
+      } else {
+        await provider.addTask(task);
+      }
+
+      // 4. Sucesso: confirma ao utilizador e fecha o formulário
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(_isEditing ? 'Tarefa atualizada.' : 'Tarefa criada.'),
+        ),
+      );
+      // Só fecha se o utilizador ainda estiver neste ecrã
+      // (pode ter voltado atrás enquanto esperava pelo servidor)
+      if (mounted) navigator.pop();
+    } on AppException catch (e) {
+      // Sem internet: a alteração fica em fila e sincroniza depois
+      if (e.isOffline) {
+        messenger.showSnackBar(SnackBar(content: Text(e.message)));
+        if (mounted) navigator.pop();
+        return;
+      }
+
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      showErrorDialog(context, e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(_isEditing ? 'Editar Tarefa' : 'Nova Tarefa')),
+      body: SafeArea(
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              // Título
+              TextFormField(
+                controller: _titleController,
+                maxLength: _titleMaxLength,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Título',
+                  prefixIcon: Icon(Icons.title),
+                  border: OutlineInputBorder(),
+                ),
+                validator: _validateTitle,
+              ),
+              const SizedBox(height: 8),
+
+              // Descrição
+              TextFormField(
+                controller: _descriptionController,
+                maxLength: _descriptionMaxLength,
+                minLines: 3,
+                maxLines: 5,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Descrição',
+                  alignLabelWithHint: true,
+                  border: OutlineInputBorder(),
+                ),
+                validator: _validateDescription,
+              ),
+              const SizedBox(height: 8),
+
+              // Categoria
+              const _SectionLabel('Categoria'),
+              SegmentedButton<TaskCategory>(
+                segments: TaskCategory.values
+                    .map(
+                      (category) => ButtonSegment(
+                        value: category,
+                        label: Text(category.label),
+                      ),
+                    )
+                    .toList(),
+                selected: {_category},
+                onSelectionChanged: (selection) =>
+                    setState(() => _category = selection.first),
+              ),
+              const SizedBox(height: 16),
+
+              // Prioridade
+              const _SectionLabel('Prioridade'),
+              SegmentedButton<TaskPriority>(
+                segments: TaskPriority.values
+                    .map(
+                      (priority) => ButtonSegment(
+                        value: priority,
+                        label: Text(priority.label),
+                      ),
+                    )
+                    .toList(),
+                selected: {_priority},
+                onSelectionChanged: (selection) =>
+                    setState(() => _priority = selection.first),
+              ),
+              const SizedBox(height: 16),
+
+              // Data limite
+              const _SectionLabel('Data limite'),
+              OutlinedButton.icon(
+                onPressed: _isSaving ? null : _pickDueDate,
+                icon: const Icon(Icons.calendar_today),
+                label: Text(formatDate(_dueDate)),
+              ),
+              const SizedBox(height: 32),
+
+              // Ações: Cancelar / Guardar
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _isSaving
+                          ? null
+                          : () => Navigator.pop(context),
+                      child: const Text('Cancelar'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: _isSaving ? null : _save,
+                      child: _isSaving
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(_isEditing ? 'Guardar' : 'Criar'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pequeno título por cima de cada grupo de opções do formulário.
+class _SectionLabel extends StatelessWidget {
+  final String text;
+
+  const _SectionLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(text, style: Theme.of(context).textTheme.titleSmall),
+    );
+  }
+}
