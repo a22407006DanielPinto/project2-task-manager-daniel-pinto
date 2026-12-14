@@ -51,29 +51,35 @@ class TaskCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    // Categoria, prioridade e progresso das subtarefas
-                    Row(
+                    // Categoria, prioridade, subtarefas e imagem.
+                    // Wrap: passa para a linha de baixo se não couber.
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Icon(task.category.icon, size: 16, color: Colors.grey),
-                        const SizedBox(width: 4),
-                        Text(task.category.label, style: textTheme.bodySmall),
-                        const SizedBox(width: 12),
-                        Icon(Icons.flag, size: 16, color: task.priority.color),
-                        const SizedBox(width: 4),
-                        Text(task.priority.label, style: textTheme.bodySmall),
-                        if (task.subtasks.isNotEmpty) ...[
-                          const SizedBox(width: 12),
+                        _Info(
+                          icon: task.category.icon,
+                          text: task.category.label,
+                        ),
+                        _Info(
+                          icon: Icons.flag,
+                          iconColor: task.priority.color,
+                          text: task.priority.label,
+                        ),
+                        if (task.subtasks.isNotEmpty)
+                          _Info(
+                            icon: Icons.checklist,
+                            text:
+                                '${task.completedSubtasks}/'
+                                '${task.subtasks.length}',
+                          ),
+                        if (task.imageUrl != null)
                           const Icon(
-                            Icons.checklist,
+                            Icons.image_outlined,
                             size: 16,
                             color: Colors.grey,
                           ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '${task.completedSubtasks}/${task.subtasks.length}',
-                            style: textTheme.bodySmall,
-                          ),
-                        ],
                       ],
                     ),
                   ],
@@ -85,6 +91,27 @@ class TaskCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Ícone pequeno + texto (ex.: 🚩 Alta).
+class _Info extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final Color? iconColor;
+
+  const _Info({required this.icon, required this.text, this.iconColor});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: iconColor ?? Colors.grey),
+        const SizedBox(width: 4),
+        Text(text, style: Theme.of(context).textTheme.bodySmall),
+      ],
     );
   }
 }

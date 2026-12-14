@@ -3,23 +3,25 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Só o próprio utilizador (com sessão iniciada) acede aos seus dados
+    // true se quem faz o pedido é o dono dos dados
     function isOwner(userId) {
       return request.auth != null && request.auth.uid == userId;
     }
 
-    // Validação dos dados de uma tarefa antes de gravar
+    // Valida os campos de uma tarefa (igual às validações da app)
     function isValidTask(data) {
       return data.title is string
-        && data.title.size() >= 3 && data.title.size() <= 50
-        && data.description is string && data.description.size() <= 300
+        && data.title.size() >= 3
+        && data.title.size() <= 50
+        && data.description is string
+        && data.description.size() <= 300
         && data.category in ['school', 'personal', 'work']
         && data.priority in ['low', 'medium', 'high']
         && data.dueDate is timestamp
         && data.isCompleted is bool;
     }
 
-    // Perfil: users/{userId}
+    // Perfil do utilizador: users/{userId}
     match /users/{userId} {
       allow read, write: if isOwner(userId);
 

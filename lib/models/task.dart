@@ -39,6 +39,12 @@ class Task {
   final bool isCompleted;
   final List<Subtask> subtasks;
 
+  /// URL para mostrar a imagem (null se a tarefa não tiver imagem).
+  final String? imageUrl;
+
+  /// Caminho do ficheiro no Storage (usado para o apagar).
+  final String? imagePath;
+
   /// Preenchido pelo servidor do Firestore ao criar (pode ser null).
   final DateTime? createdAt;
 
@@ -51,6 +57,8 @@ class Task {
     required this.dueDate,
     this.isCompleted = false,
     this.subtasks = const [],
+    this.imageUrl,
+    this.imagePath,
     this.createdAt,
   });
 
@@ -87,6 +95,8 @@ class Task {
       dueDate: _toDate(data['dueDate']) ?? DateTime.now(),
       isCompleted: data['isCompleted'] as bool? ?? false,
       subtasks: _toSubtasks(data['subtasks']),
+      imageUrl: data['imageUrl'] as String?,
+      imagePath: data['imagePath'] as String?,
       createdAt: _toDate(data['createdAt']),
     );
   }
@@ -102,6 +112,8 @@ class Task {
       'dueDate': Timestamp.fromDate(dueDate),
       'isCompleted': isCompleted,
       'subtasks': subtasks.map((s) => s.toMap()).toList(),
+      'imageUrl': imageUrl,
+      'imagePath': imagePath,
     };
   }
 

@@ -71,10 +71,15 @@ class FirestoreService {
         .map((doc) => doc.exists ? Task.fromFirestore(doc) : null);
   }
 
-  /// Cria uma tarefa nova (o ID é gerado automaticamente pelo Firestore).
+  /// Gera um ID novo sem criar o documento. Serve para saber o ID antes
+  /// de gravar (a imagem fica em users/{uid}/tasks/{id}/image.jpg).
+  String newTaskId() => _tasksRef.doc().id;
+
+  /// Cria uma tarefa nova (com o ID da tarefa, ou um gerado agora).
   Future<void> addTask(Task task) {
+    final ref = task.id != null ? _tasksRef.doc(task.id) : _tasksRef.doc();
     return _run(
-      () => _tasksRef.add({
+      () => ref.set({
         ...task.toFirestore(),
         'createdAt': FieldValue.serverTimestamp(),
       }),
@@ -136,20 +141,20 @@ class FirestoreService {
 
   /// Apaga todas as tarefas concluídas com uma BATCH WRITE: as operações
   /// são enviadas juntas e aplicadas todas ou nenhuma.
-  /// Devolve quantas tarefas foram apagadas.
-  Future<int> deleteCompletedTasks() {
+  /// Devolve as tarefas apagadas (para se apagarem também as imagens).
+  Future<List<Task>> deleteCompletedTasks() {
     return _run(() async {
       final snapshot = await _tasksRef
           .where('isCompleted', isEqualTo: true)
           .get();
-      if (snapshot.docs.isEmpty) return 0;
+      if (snapshot.docs.isEmpty) return <Task>[];
 
       final batch = _db.batch();
       for (final doc in snapshot.docs) {
         batch.delete(doc.reference);
       }
       await batch.commit();
-      return snapshot.docs.length;
+      return snapshot.docs.map(Task.fromFirestore).toList();
     });
   }
 
@@ -161,6 +166,22 @@ class FirestoreService {
   Future<void> saveUserProfile(UserProfile profile) {
     return _run(
       () => _userRef.set(profile.toFirestore(), SetOptions(merge: true)),
+    );
+  }
+
+  /// Stream do URL da foto de perfil escolhida na app (null se não houver).
+  Stream<String?> avatarUrlStream() {
+    return _userRef.snapshots().map(
+      (doc) => doc.data()?['avatarUrl'] as String?,
+    );
+  }
+
+  /// Guarda o URL da foto de perfil (null apaga o campo).
+  Future<void> saveAvatarUrl(String? url) {
+    return _run(
+      () => _userRef.set({
+        'avatarUrl': url ?? FieldValue.delete(),
+      }, SetOptions(merge: true)),
     );
   }
 

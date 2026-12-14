@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 
 import '../models/task.dart';
 import '../services/firestore_service.dart';
+import '../services/storage_service.dart';
 
 /// Filtros disponíveis na lista de tarefas.
 enum TaskFilter {
@@ -25,6 +28,8 @@ class TaskProvider extends ChangeNotifier {
   late final FirestoreService? _service = userId == null
       ? null
       : FirestoreService(userId!);
+
+  final StorageService _storage = StorageService();
 
   TaskProvider(this.userId);
 
@@ -70,16 +75,52 @@ class TaskProvider extends ChangeNotifier {
     return service;
   }
 
-  // As operações apenas delegam no serviço; os erros (AppException)
+  /// ID para uma tarefa nova (necessário antes de enviar a imagem).
+  String newTaskId() => _requireService.newTaskId();
+
+  /// Envia a imagem de uma tarefa e devolve o URL e o caminho no Storage.
+  Future<({String url, String path})> uploadTaskImage(
+    String taskId,
+    File file, {
+    void Function(double progress)? onProgress,
+  }) async {
+    final uid = userId;
+    if (uid == null) throw const AppException('Inicia sessão para continuar.');
+
+    final path = StorageService.taskImagePath(uid, taskId);
+    final url = await _storage.uploadImage(
+      path: path,
+      file: file,
+      onProgress: onProgress,
+    );
+    return (url: url, path: path);
+  }
+
+  // As operações delegam nos serviços; os erros (AppException)
   // passam para o ecrã, que os mostra ao utilizador.
   Future<void> addTask(Task task) => _requireService.addTask(task);
 
-  Future<void> updateTask(Task task) => _requireService.updateTask(task);
+  /// Atualiza a tarefa. Se a imagem antiga foi removida ou trocada de
+  /// sítio, apaga o ficheiro antigo para não ficar órfão no Storage.
+  Future<void> updateTask(Task task, {String? oldImagePath}) async {
+    await _requireService.updateTask(task);
+    if (oldImagePath != null && oldImagePath != task.imagePath) {
+      await _deleteImageQuietly(oldImagePath);
+    }
+  }
 
   Future<void> toggleCompleted(Task task) =>
       _requireService.toggleCompleted(task);
 
-  Future<void> deleteTask(String id) => _requireService.deleteTask(id);
+  /// Apaga a tarefa e a imagem associada (se tiver).
+  Future<void> deleteTask(Task task) async {
+    final id = task.id;
+    if (id == null) {
+      throw const AppException('Não é possível apagar uma tarefa sem ID.');
+    }
+    await _requireService.deleteTask(id);
+    await _deleteImageQuietly(task.imagePath);
+  }
 
   Future<void> toggleSubtask(Task task, int index) {
     final id = task.id;
@@ -89,6 +130,24 @@ class TaskProvider extends ChangeNotifier {
     return _requireService.toggleSubtask(id, index);
   }
 
+  /// Apaga as concluídas (batch) e as imagens delas.
   /// Devolve quantas tarefas foram apagadas.
-  Future<int> deleteCompletedTasks() => _requireService.deleteCompletedTasks();
+  Future<int> deleteCompletedTasks() async {
+    final deleted = await _requireService.deleteCompletedTasks();
+    for (final task in deleted) {
+      await _deleteImageQuietly(task.imagePath);
+    }
+    return deleted.length;
+  }
+
+  /// Apaga um ficheiro do Storage sem mostrar erro (a tarefa já foi
+  /// apagada; se a imagem falhar, não vale a pena assustar o utilizador).
+  Future<void> _deleteImageQuietly(String? path) async {
+    if (path == null) return;
+    try {
+      await _storage.deleteImage(path);
+    } catch (_) {
+      // Ignorado de propósito
+    }
+  }
 }

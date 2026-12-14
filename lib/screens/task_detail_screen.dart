@@ -55,9 +55,6 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   }
 
   Future<void> _delete(Task task) async {
-    final id = task.id;
-    if (id == null) return;
-
     final provider = context.read<TaskProvider>();
     final navigator = Navigator.of(context);
 
@@ -77,10 +74,11 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     // o Firestore remove a tarefa da cache local de imediato.
     navigator.pop();
 
-    // O resultado (sucesso, erro ou "sem internet") aparece na lista
+    // O resultado (sucesso, erro ou "sem internet") aparece na lista.
+    // A imagem da tarefa (se existir) também é apagada do Storage.
     await runTaskAction(
       context,
-      () => provider.deleteTask(id),
+      () => provider.deleteTask(task),
       successMessage: 'Tarefa apagada.',
     );
   }
@@ -129,6 +127,29 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Detalhe')),
       body: SafeArea(child: body),
+    );
+  }
+
+  /// Imagem da tarefa (vinda do Storage), com loading e erro.
+  Widget _buildImage(String imageUrl) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Image.network(
+        imageUrl,
+        height: 220,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        loadingBuilder: (context, child, progress) => progress == null
+            ? child
+            : const SizedBox(
+                height: 220,
+                child: Center(child: CircularProgressIndicator()),
+              ),
+        errorBuilder: (context, error, stackTrace) => const SizedBox(
+          height: 120,
+          child: Center(child: Icon(Icons.broken_image, size: 48)),
+        ),
+      ),
     );
   }
 
@@ -183,6 +204,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
 
   Widget _buildDetail(Task task) {
     final textTheme = Theme.of(context).textTheme;
+    final imageUrl = task.imageUrl;
 
     return Scaffold(
       appBar: AppBar(
@@ -239,6 +261,12 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
               ],
             ),
             const SizedBox(height: 16),
+
+            // Imagem (só aparece se a tarefa tiver uma)
+            if (imageUrl != null) ...[
+              _buildImage(imageUrl),
+              const SizedBox(height: 16),
+            ],
 
             // Descrição
             Card(

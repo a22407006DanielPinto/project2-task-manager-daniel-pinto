@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
+import '../../services/firestore_service.dart';
+import '../../services/image_service.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/dialogs.dart';
+import '../../widgets/image_source_sheet.dart';
 import '../settings/settings_screen.dart';
 
-/// Perfil do utilizador: dados da conta, método de login e terminar sessão.
+/// Perfil do utilizador: foto, dados da conta, definições e terminar sessão.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -15,6 +18,11 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  final _imageService = ImageService();
+
+  /// Progresso do envio da foto (0 a 1); null quando não está a enviar.
+  double? _avatarProgress;
+
   @override
   void initState() {
     super.initState();
@@ -42,6 +50,46 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// Muda ou remove a foto de perfil (câmara / galeria / remover).
+  Future<void> _changeAvatar() async {
+    final auth = context.read<AuthProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+
+    final action = await showImageSourceSheet(
+      context,
+      canRemove: auth.hasCustomAvatar,
+    );
+    if (action == null || !mounted) return;
+
+    try {
+      if (action == ImageAction.remove) {
+        await auth.removeAvatar();
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Foto de perfil removida.')),
+        );
+        return;
+      }
+
+      final file = await _imageService.pickImage(action.source!);
+      if (file == null || !mounted) return; // o utilizador cancelou
+
+      setState(() => _avatarProgress = 0);
+      await auth.changeAvatar(
+        file,
+        onProgress: (progress) {
+          if (mounted) setState(() => _avatarProgress = progress);
+        },
+      );
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Foto de perfil atualizada.')),
+      );
+    } on AppException catch (e) {
+      if (mounted) showErrorDialog(context, e.message);
+    } finally {
+      if (mounted) setState(() => _avatarProgress = null);
+    }
+  }
+
   Future<void> _resendVerification() async {
     final auth = context.read<AuthProvider>();
     await runTaskAction(
@@ -66,9 +114,73 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await auth.signOut();
   }
 
+  /// Foto (ou inicial) com o botão da câmara e o progresso do envio.
+  Widget _buildAvatar(String? photoUrl, String initial) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final progress = _avatarProgress;
+    final isUploading = progress != null;
+
+    return Center(
+      child: SizedBox(
+        width: 104,
+        height: 104,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            GestureDetector(
+              onTap: isUploading ? null : _changeAvatar,
+              child: CircleAvatar(
+                radius: 48,
+                backgroundImage: photoUrl != null
+                    ? NetworkImage(photoUrl)
+                    : null,
+                child: photoUrl == null
+                    ? Text(
+                        initial,
+                        style: Theme.of(context).textTheme.headlineMedium,
+                      )
+                    : null,
+              ),
+            ),
+
+            // Círculo de progresso à volta da foto durante o envio
+            if (isUploading)
+              SizedBox(
+                width: 104,
+                height: 104,
+                child: CircularProgressIndicator(
+                  value: progress,
+                  strokeWidth: 4,
+                ),
+              ),
+
+            // Botão da câmara no canto
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: GestureDetector(
+                onTap: isUploading ? null : _changeAvatar,
+                child: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: colorScheme.primary,
+                  child: Icon(
+                    Icons.photo_camera,
+                    size: 18,
+                    color: colorScheme.onPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final user = context.watch<AuthProvider>().user;
+    final auth = context.watch<AuthProvider>();
+    final user = auth.user;
     final textTheme = Theme.of(context).textTheme;
 
     // Pode ser null por instantes enquanto a sessão termina
@@ -78,7 +190,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     final name = user.displayName?.trim() ?? '';
     final email = user.email ?? '';
-    final photoUrl = user.photoURL;
     final initial = (name.isNotEmpty ? name : email).isNotEmpty
         ? (name.isNotEmpty ? name : email)[0].toUpperCase()
         : '?';
@@ -96,18 +207,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            // Foto (Google) ou inicial do nome
-            Center(
-              child: CircleAvatar(
-                radius: 48,
-                backgroundImage: photoUrl != null
-                    ? NetworkImage(photoUrl)
-                    : null,
-                child: photoUrl == null
-                    ? Text(initial, style: textTheme.headlineMedium)
-                    : null,
-              ),
-            ),
+            _buildAvatar(auth.photoUrl, initial),
             const SizedBox(height: 16),
             Text(
               name.isNotEmpty ? name : 'Sem nome',

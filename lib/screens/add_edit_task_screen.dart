@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -5,8 +7,10 @@ import '../models/subtask.dart';
 import '../models/task.dart';
 import '../providers/task_provider.dart';
 import '../services/firestore_service.dart';
+import '../services/image_service.dart';
 import '../utils/formatters.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/image_source_sheet.dart';
 
 /// Formulário reutilizado para criar e para editar tarefas.
 class AddEditTaskScreen extends StatefulWidget {
@@ -28,6 +32,7 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
   late final TextEditingController _titleController;
   late final TextEditingController _descriptionController;
   final _subtaskController = TextEditingController();
+  final _imageService = ImageService();
 
   // Estado local do formulário: só interessa a este ecrã, por isso usa
   // setState em vez de Provider.
@@ -37,7 +42,19 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
   late List<Subtask> _subtasks;
   bool _isSaving = false;
 
+  /// Imagem nova escolhida (ainda não enviada).
+  File? _newImage;
+
+  /// true se o utilizador removeu a imagem que a tarefa já tinha.
+  bool _removeImage = false;
+
+  /// Progresso do envio da imagem (0 a 1); null quando não está a enviar.
+  double? _uploadProgress;
+
   bool get _isEditing => widget.task != null;
+
+  /// URL da imagem atual da tarefa (se não tiver sido removida).
+  String? get _existingImageUrl => _removeImage ? null : widget.task?.imageUrl;
 
   @override
   void initState() {
@@ -91,6 +108,31 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
     _subtaskController.clear();
   }
 
+  /// Escolhe uma imagem da câmara ou da galeria.
+  Future<void> _pickImage() async {
+    final action = await showImageSourceSheet(context);
+    final source = action?.source;
+    if (source == null || !mounted) return;
+
+    try {
+      final file = await _imageService.pickImage(source);
+      if (file == null) return; // o utilizador cancelou
+      setState(() {
+        _newImage = file;
+        _removeImage = false;
+      });
+    } on AppException catch (e) {
+      if (mounted) showErrorDialog(context, e.message);
+    }
+  }
+
+  void _clearImage() {
+    setState(() {
+      _newImage = null;
+      _removeImage = true;
+    });
+  }
+
   Future<void> _pickDueDate() async {
     final today = DateUtils.dateOnly(DateTime.now());
     // Não deixa escolher datas passadas, exceto a data original
@@ -131,19 +173,6 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
       if (!confirmed || !mounted) return;
     }
 
-    // 3. Constrói a tarefa (mantém o ID e o estado se estiver a editar)
-    final task = Task(
-      id: widget.task?.id,
-      title: _titleController.text.trim(),
-      description: _descriptionController.text.trim(),
-      category: _category,
-      priority: _priority,
-      dueDate: _dueDate,
-      isCompleted: widget.task?.isCompleted ?? false,
-      subtasks: _subtasks,
-      createdAt: widget.task?.createdAt,
-    );
-
     // Guarda as referências antes do await, porque depois o ecrã fecha
     final provider = context.read<TaskProvider>();
     final messenger = ScaffoldMessenger.of(context);
@@ -152,20 +181,56 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
     setState(() => _isSaving = true);
 
     try {
+      // ID da tarefa: o existente, ou um novo (é preciso para a pasta
+      // da imagem no Storage: users/{uid}/tasks/{id}/image.jpg)
+      final taskId = widget.task?.id ?? provider.newTaskId();
+
+      // 3. Se há imagem nova, envia-a primeiro (com barra de progresso)
+      var imageUrl = _removeImage ? null : widget.task?.imageUrl;
+      var imagePath = _removeImage ? null : widget.task?.imagePath;
+
+      final newImage = _newImage;
+      if (newImage != null) {
+        setState(() => _uploadProgress = 0);
+        final upload = await provider.uploadTaskImage(
+          taskId,
+          newImage,
+          onProgress: (progress) {
+            if (mounted) setState(() => _uploadProgress = progress);
+          },
+        );
+        imageUrl = upload.url;
+        imagePath = upload.path;
+      }
+
+      // 4. Constrói a tarefa (mantém o estado e a data de criação)
+      final task = Task(
+        id: taskId,
+        title: _titleController.text.trim(),
+        description: _descriptionController.text.trim(),
+        category: _category,
+        priority: _priority,
+        dueDate: _dueDate,
+        isCompleted: widget.task?.isCompleted ?? false,
+        subtasks: _subtasks,
+        imageUrl: imageUrl,
+        imagePath: imagePath,
+        createdAt: widget.task?.createdAt,
+      );
+
       if (_isEditing) {
-        await provider.updateTask(task);
+        await provider.updateTask(task, oldImagePath: widget.task?.imagePath);
       } else {
         await provider.addTask(task);
       }
 
-      // 4. Sucesso: confirma ao utilizador e fecha o formulário
+      // 5. Sucesso: confirma ao utilizador e fecha o formulário
       messenger.showSnackBar(
         SnackBar(
           content: Text(_isEditing ? 'Tarefa atualizada.' : 'Tarefa criada.'),
         ),
       );
       // Só fecha se o utilizador ainda estiver neste ecrã
-      // (pode ter voltado atrás enquanto esperava pelo servidor)
       if (mounted) navigator.pop();
     } on AppException catch (e) {
       // Sem internet: a alteração fica em fila e sincroniza depois
@@ -176,9 +241,81 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
       }
 
       if (!mounted) return;
-      setState(() => _isSaving = false);
+      setState(() {
+        _isSaving = false;
+        _uploadProgress = null;
+      });
       showErrorDialog(context, e.message);
     }
+  }
+
+  /// Secção da imagem: pré-visualização, trocar/remover e progresso.
+  Widget _buildImageSection() {
+    final newImage = _newImage;
+    final existingUrl = _existingImageUrl;
+    final hasImage = newImage != null || existingUrl != null;
+    final progress = _uploadProgress;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _SectionLabel('Imagem'),
+        if (hasImage)
+          Stack(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: newImage != null
+                    ? Image.file(
+                        newImage,
+                        height: 180,
+                        width: double.infinity,
+                        fit: BoxFit.cover,
+                      )
+                    : Image.network(
+                        existingUrl!,
+                        height: 180,
+                        width: double.infinity,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) =>
+                            const SizedBox(
+                              height: 180,
+                              child: Center(
+                                child: Icon(Icons.broken_image, size: 48),
+                              ),
+                            ),
+                      ),
+              ),
+              Positioned(
+                top: 8,
+                right: 8,
+                child: IconButton.filledTonal(
+                  icon: const Icon(Icons.close),
+                  tooltip: 'Remover imagem',
+                  onPressed: _isSaving ? null : _clearImage,
+                ),
+              ),
+            ],
+          ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _isSaving ? null : _pickImage,
+          icon: Icon(hasImage ? Icons.swap_horiz : Icons.add_a_photo),
+          label: Text(hasImage ? 'Trocar imagem' : 'Adicionar imagem'),
+        ),
+
+        // Barra de progresso durante o envio para o Storage
+        if (progress != null) ...[
+          const SizedBox(height: 8),
+          LinearProgressIndicator(value: progress),
+          const SizedBox(height: 4),
+          Text(
+            'A enviar imagem... ${(progress * 100).round()}%',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ],
+    );
   }
 
   @override
@@ -262,6 +399,10 @@ class _AddEditTaskScreenState extends State<AddEditTaskScreen> {
                 icon: const Icon(Icons.calendar_today),
                 label: Text(formatDate(_dueDate)),
               ),
+              const SizedBox(height: 16),
+
+              // Imagem (câmara / galeria)
+              _buildImageSection(),
               const SizedBox(height: 16),
 
               // Subtarefas
