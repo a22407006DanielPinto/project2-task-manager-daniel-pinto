@@ -2,8 +2,8 @@
 
 > **Organiza as tuas tarefas, com o tempo a teu favor.**
 
-**Unidade Curricular:** Sistemas Móveis Empresariais – Universidade Lusófona
-**Aluno:** Daniel Pinto (a22407006)
+**Unidade Curricular:** Sistemas Móveis Empresariais – Universidade Lusófona<br>
+**Aluno:** Daniel Pinto (a22407006)<br>
 **Tema:** Task Manager
 
 🎬 **Vídeo de demonstração:** [LINK_DO_VIDEO](LINK_DO_VIDEO)
@@ -352,8 +352,8 @@ Quando não há resultados, a API não envia o campo `results` e a app mostra "N
 | `shared_preferences` | ^2.5.6 | Cache da API e preferência do Face ID |
 | `flutter_lints` | ^6.0.0 | Boas práticas (dev) |
 
-**Firebase:** Authentication, Cloud Firestore, Storage
-**Nativo:** câmara/galeria, Face ID
+**Firebase:** Authentication, Cloud Firestore, Storage<br>
+**Nativo:** câmara/galeria, Face ID<br>
 **Testado em:** simulador iPhone 18 Pro (iOS 27)
 
 ---
