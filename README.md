@@ -6,7 +6,7 @@
 **Aluno:** Daniel Pinto (a22407006)<br>
 **Tema:** Task Manager
 
-🎬 **Vídeo de demonstração:** [LINK_DO_VIDEO](LINK_DO_VIDEO)
+🎬 **Vídeo de demonstração:** [https://youtu.be/ntn_t7jCdl0](https://youtu.be/ntn_t7jCdl0)
 
 ---
 
